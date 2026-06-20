@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 // Strict verbatimModuleSyntax requires explicit 'type' for type definitions
 import type { Application, Request, Response, NextFunction } from "express";
@@ -25,83 +26,125 @@ app.get("/health", (_req: Request, res: Response) => {
 });
 
 // Example Multi-Tenant Fallback Routing Boundary
-app.get("/", (_req: Request, res: Response) => {
-  res.send(`
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <title>Portfolio SaaS</title>
-      <style>
-        * {
-          margin: 0;
-          padding: 0;
-          box-sizing: border-box;
-          font-family: Inter, Arial, sans-serif;
-        }
+app.get("/", async (req: Request, res: Response) => {
+  console.log("Tenant:", req.tenant);
 
-        body {
-          min-height: 100vh;
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          background: linear-gradient(135deg, #2563eb, #7c3aed);
-          color: white;
-        }
+  try {
+    // Main domain -> landing page
+    if (!req.tenant || req.tenant === "default") {
+      return res.send(`
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+          <meta charset="UTF-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+          <title>Portfolio SaaS</title>
+          <style>
+            * {
+              margin: 0;
+              padding: 0;
+              box-sizing: border-box;
+              font-family: Inter, Arial, sans-serif;
+            }
 
-        .container {
-          max-width: 800px;
-          text-align: center;
-          padding: 2rem;
-        }
+            body {
+              min-height: 100vh;
+              display: flex;
+              justify-content: center;
+              align-items: center;
+              background: linear-gradient(135deg, #2563eb, #7c3aed);
+              color: white;
+            }
 
-        h1 {
-          font-size: 3rem;
-          margin-bottom: 1rem;
-        }
+            .container {
+              max-width: 800px;
+              text-align: center;
+              padding: 2rem;
+            }
 
-        p {
-          font-size: 1.2rem;
-          opacity: 0.9;
-          margin-bottom: 2rem;
-          line-height: 1.6;
-        }
+            h1 {
+              font-size: 3rem;
+              margin-bottom: 1rem;
+            }
 
-        .btn {
-          display: inline-block;
-          padding: 14px 28px;
-          background: white;
-          color: #2563eb;
-          text-decoration: none;
-          border-radius: 10px;
-          font-weight: bold;
-          font-size: 1rem;
-          transition: 0.2s;
-        }
+            p {
+              font-size: 1.2rem;
+              opacity: 0.9;
+              margin-bottom: 2rem;
+              line-height: 1.6;
+            }
 
-        .btn:hover {
-          transform: translateY(-2px);
-        }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <h1>Create Your Portfolio Website</h1>
+            .btn {
+              display: inline-block;
+              padding: 14px 28px;
+              background: white;
+              color: #2563eb;
+              text-decoration: none;
+              border-radius: 10px;
+              font-weight: bold;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <h1>Create Your Portfolio Website</h1>
 
-        <p>
-          Get your own professional portfolio website with a custom subdomain.
-          Showcase your projects, skills, experience, and contact information
-          in minutes.
-        </p>
+            <p>
+              Get your own professional portfolio website with a custom subdomain.
+              Showcase your projects, skills, and experience in minutes.
+            </p>
 
-        <a href="/register" class="btn">
-          Get Your Portfolio
-        </a>
-      </div>
-    </body>
-    </html>
-  `);
+            <a href="/register" class="btn">
+              Get Your Portfolio
+            </a>
+          </div>
+        </body>
+        </html>
+      `);
+    }
+
+    // Tenant portfolio
+    const tenant = await prisma.user.findUnique({
+      where: {
+        username: req.tenant,
+      },
+    });
+
+    if (!tenant) {
+      return res.status(404).send(`
+        <!DOCTYPE html>
+        <html>
+        <body style="font-family: Arial; text-align:center; padding-top:100px;">
+          <h1>404</h1>
+          <p>Tenant "${req.tenant}" not found.</p>
+        </body>
+        </html>
+      `);
+    }
+
+    return res.send(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>${tenant.name}'s Portfolio</title>
+      </head>
+      <body style="font-family: Arial; text-align:center; padding-top:100px;">
+        <h1>Welcome to ${tenant.name}'s Portfolio</h1>
+
+        <p><strong>Username:</strong> ${tenant.username}</p>
+        <p><strong>Name:</strong> ${tenant.name}</p>
+        <p><strong>Email:</strong> ${tenant.email}</p>
+      </body>
+      </html>
+    `);
+  } catch (error) {
+    console.error(error);
+
+    return res.status(500).send(`
+      <h1>500</h1>
+      <p>Internal Server Error</p>
+    `);
+  }
 });
 
 app.get("/register", (_req: Request, res: Response) => {
@@ -248,26 +291,23 @@ app.post("/register", async (req: Request, res: Response) => {
     }
 
     // Check if username already exists
-    const existingTenant = await prisma.tenant.findUnique({
-      where: { slug: username }
+    const existingTenant = await prisma.user.findUnique({
+      where: { username: username },
     });
     console.log("Existing tenant check for slug:", username, existingTenant);
+    if (existingTenant) {
+      return res.status(400).send("Portfolio URL already taken");
+    }
 
-    // if (existingTenant) {
-    //   return res.status(400).send("Portfolio URL already taken");
-    // }
-
-    // Hash password
-    // const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Create user
-    // const user = await prisma.user.create({
-    //   data: {
-    //     name,
-    //     email,
-    //     password: hashedPassword
-    //   }
-    // });
+    const createTenant = await prisma.user.create({
+      data: {
+        name,
+        email,
+        username,
+        password,
+      },
+    });
+    console.log("Created tenant:", createTenant);
 
     // Create tenant/portfolio
     // await prisma.tenant.create({
@@ -287,7 +327,7 @@ app.post("/register", async (req: Request, res: Response) => {
       <body style="font-family: Arial; text-align:center; padding-top:100px;">
         <h1>🎉 Portfolio Created Successfully!</h1>
         <p>Your portfolio URL:</p>
-        <h2>https://${username}.yourdomain.com</h2>
+        <h2>http://${username}.${process.env.DOMAIN_NAME}</h2>
 
         <br />
 
@@ -432,17 +472,15 @@ app.post("/login", async (req: Request, res: Response) => {
       where: {
         email,
       },
-      include: {
-        tenant: true,
-      },
     });
+    console.log("User login attempt for email:", email, "Found user:", user);
 
     if (!user) {
       return res.status(401).send("Invalid email or password");
     }
 
     // Verify password
-    const isValidPassword = await bcrypt.compare(password, user.password);
+    const isValidPassword = user.password === password; // Replace with proper password hashing and verification
 
     if (!isValidPassword) {
       return res.status(401).send("Invalid email or password");
@@ -480,7 +518,9 @@ app.post("/login", async (req: Request, res: Response) => {
 
         <p>
           Tenant:
-          <strong>${user.tenant?.slug ?? "No Tenant"}</strong>
+         <a href="http://${user.username}.${process.env.DOMAIN_NAME}">
+            ${user.username}.${process.env.DOMAIN_NAME}
+         </a>
         </p>
 
         <br />
